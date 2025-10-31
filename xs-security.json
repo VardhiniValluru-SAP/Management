@@ -1,0 +1,33 @@
+{
+  "scopes": [
+    {
+      "name": "$XSAPPNAME.RiskViewer",
+      "description": "RiskViewer"
+    },
+    {
+      "name": "$XSAPPNAME.RIskManager",
+      "description": "RIskManager"
+    }
+  ],
+  "attributes": [],
+  "role-templates": [
+    {
+      "name": "RiskViewer",
+      "description": "generated",
+      "scope-references": [
+        "$XSAPPNAME.RiskViewer"
+      ],
+      "attribute-references": []
+    },
+    {
+      "name": "RIskManager",
+      "description": "generated",
+      "scope-references": [
+        "$XSAPPNAME.RIskManager"
+      ],
+      "attribute-references": []
+    }
+  ],
+  "xsappname": "Management",
+  "tenant-mode": "dedicated"
+}

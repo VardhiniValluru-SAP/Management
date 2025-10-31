@@ -1,0 +1,229 @@
+_schema-version: '3.1'
+ID: Management
+version: 1.0.0
+description: A simple CAP project.
+parameters:
+  deploy_mode: html5-repo
+  enable-parallel-deployments: true
+  subdomain: trial2-8o6vi19o
+build-parameters:
+  before-all:
+    - builder: custom
+      commands:
+        - rm -rf build/dist
+        - mkdir -p build/dist
+        - rm -rf build/ui-deployer
+        - mkdir -p build/ui-deployer
+    - builder: custom
+      commands:
+        - npm install --production
+        - >-
+          bash -c "cds -v | grep 'cds-dk' || npm i --production --no-save
+          @sap/cds-dk"
+        - bash -c "export PATH=$PATH:$(pwd)/node_modules/.bin"
+        - cds build --production
+  after-all:
+    - builder: custom
+      commands:
+        - npm install
+modules:
+  - name: Management-management.risk
+    type: html5
+    path: app/management.risk
+    build-parameters:
+      builder: custom
+      commands:
+        - rm -rf dist-zip dist
+        - npm install
+        - >-
+          npx -p @ui5/cli@^3.0.0 ui5 build --dest dist
+          --include-task=generateCachebusterInfo
+        - mkdir dist-zip
+        - bash -c "cd dist && npx bestzip ../dist-zip/managementrisk.zip *"
+      _artifactName: managementrisk.zip
+      supported-platforms: []
+      build-result: dist-zip
+  - name: Management-db-deployer
+    type: hdb
+    path: gen/db
+    parameters:
+      buildpack: nodejs_buildpack
+    build-parameters:
+      builder: npm
+      ignore:
+        - node_modules
+        - package-lock.json
+    requires:
+      - name: Management-service-uaa
+      - name: Management-service-db
+  - name: Management-srv
+    type: nodejs
+    path: gen/srv
+    parameters:
+      memory: 256MB
+    provides:
+      - name: srv-api
+        properties:
+          srv-url: ${default-url}
+    build-parameters:
+      builder: npm
+      ignore:
+        - node_modules
+        - package-lock.json
+    requires:
+      - name: Management-service-uaa
+      - name: Management-service-db
+      - name: Management-service-destination
+      - name: Management-service-metadata
+      - name: Management-service-connectivity
+      - name: Management-service-logs
+  - name: Management-aux-destinations
+    type: com.sap.application.content
+    parameters:
+      content:
+        subaccount:
+          existing_destinations_policy: update
+          destinations:
+            - Authentication: OAuth2UserTokenExchange
+              Name: Management-service-uaa
+              ServiceInstanceName: Management-uaa
+              ServiceKeyName: Management-uaa-key
+              sap.cloud.service: lcap.Management
+            - Authentication: OAuth2UserTokenExchange
+              Name: Management-app-srv
+              TokenServiceInstanceName: Management-uaa
+              TokenServiceKeyName: Management-uaa-key
+              URL: ~{srv-api/srv-url}
+              sap.cloud.service: lcap.Management
+            - Name: Management-service-html5-apps-repo-host
+              ServiceInstanceName: Management-html5-apps-repo-host
+              ServiceKeyName: Management-html5-apps-repo-host-key
+              sap.cloud.service: lcap.Management
+            - Authentication: OAuth2UserTokenExchange
+              Name: Management-ManagementService
+              TokenServiceInstanceName: Management-uaa
+              TokenServiceKeyName: Management-uaa-key
+              URL: ~{srv-api/srv-url}/service/ManagementService
+              sap.cloud.service: lcap.Management
+              sap.applicationdevelopment.actions.enabled: false
+              sap.build.usage: CAP
+              sap.processautomation.enabled: false
+              HTML5.DynamicDestination: false
+              WebIDEEnabled: false
+              MobileEnabled: false
+              AppgyverEnabled: false
+    build-parameters:
+      no-source: true
+    requires:
+      - name: Management-service-uaa
+        parameters:
+          service-key:
+            name: Management-uaa-key
+      - name: srv-api
+      - name: Management-service-html5-apps-repo-host
+        parameters:
+          service-key:
+            name: Management-html5-apps-repo-host-key
+      - name: Management-service-destination
+        parameters:
+          content-target: true
+  - name: Management-launchpad
+    type: html5
+    path: build/launchpad
+    build-parameters:
+      builder: custom
+      commands:
+        - npm install
+        - >-
+          npx -p @ui5/cli@^3.0.0 ui5 build --dest dist
+          --include-task=generateCachebusterInfo
+        - bash -c "cd dist && npx bestzip ../../../build/dist/launchpad.zip *"
+        - rm -rf dist
+      _artifactName: launchpad.zip
+      supported-platforms: []
+      build-result: ../../build/dist
+  - name: Management-aux-ui-deployer
+    type: com.sap.application.content
+    path: build/ui-deployer
+    build-parameters:
+      build-result: resources
+      requires:
+        - name: Management-management.risk
+          artifacts:
+            - managementrisk.zip
+          target-path: resources
+        - name: Management-launchpad
+          artifacts:
+            - launchpad.zip
+          target-path: resources
+    requires:
+      - name: Management-service-html5-apps-repo-host
+        parameters:
+          content-target: true
+resources:
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-uaa
+    parameters:
+      service: xsuaa
+      service-plan: application
+      service-name: Management-uaa
+      path: xs-security.json
+      config:
+        oauth2-configuration:
+          redirect-uris:
+            - https://${subdomain}.launchpad.${default-domain}/login/*
+            - https://${subdomain}.${default-domain}/login/*
+          credential-types:
+            - binding-secret
+            - x509
+        xsappname: Management-${space}
+        role-collections:
+          - description: RiskViewer
+            name: Management-RiskViewer-${space}
+            role-template-references:
+              - $XSAPPNAME.RiskViewer
+          - description: RIskManager
+            name: Management-RIskManager-${space}
+            role-template-references:
+              - $XSAPPNAME.RIskManager
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-db
+    parameters:
+      service: hana
+      service-plan: hdi-shared
+      service-name: Management-db
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-destination
+    parameters:
+      service: destination
+      service-plan: lite
+      service-name: Management-destination
+      config:
+        HTML5Runtime_enabled: true
+        version: 1.0.0
+  - type: org.cloudfoundry.user-provided-service
+    name: Management-service-metadata
+    parameters:
+      service: metadata
+      service-plan: standard
+      service-name: Management-metadata
+      config:
+        default-domain: ${default-domain}
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-connectivity
+    parameters:
+      service: connectivity
+      service-plan: lite
+      service-name: Management-connectivity
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-logs
+    parameters:
+      service: application-logs
+      service-plan: lite
+      service-name: Management-logs
+  - type: org.cloudfoundry.managed-service
+    name: Management-service-html5-apps-repo-host
+    parameters:
+      service: html5-apps-repo
+      service-plan: app-host
+      service-name: Management-html5-apps-repo-host
